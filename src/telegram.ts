@@ -138,12 +138,13 @@ export async function enviarMensagemTelegram(
   chatId: string | number,
   textoHTML: string
 ): Promise<boolean> {
-  if (!env.TELEGRAM_BOT_TOKEN?.trim()) {
+  const token = env.TELEGRAM_BOT_TOKEN?.trim();
+  if (!token) {
     console.error("TELEGRAM_BOT_TOKEN não configurado.");
     return false;
   }
 
-  const url = `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`;
+  const url = `https://api.telegram.org/bot${token}/sendMessage`;
 
   try {
     const response = await fetch(url, {
@@ -158,7 +159,18 @@ export async function enviarMensagemTelegram(
     });
 
     if (!response.ok) {
-      console.error(`Telegram sendMessage retornou status HTTP ${response.status}`);
+      let descricao = "";
+      try {
+        const erro = (await response.json()) as { description?: string };
+        if (typeof erro?.description === "string") {
+          descricao = `: ${erro.description}`;
+        }
+      } catch {
+        // Ignora corpo não-JSON
+      }
+      console.error(
+        `Telegram sendMessage retornou status HTTP ${response.status}${descricao}`
+      );
       return false;
     }
 

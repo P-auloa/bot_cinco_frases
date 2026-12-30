@@ -33,18 +33,20 @@ async function enviarTreino(
     frases,
     provedor,
   });
-  await enviarMensagemTelegram(env, chatId, mensagem);
+  const enviado = await enviarMensagemTelegram(env, chatId, mensagem);
+  console.log(`Treino processado (provedor: ${provedor}, enviado: ${enviado})`);
 }
 
 async function processarEnvioDiario(env: Env, data: Date): Promise<void> {
   try {
-    if (!env.TELEGRAM_CHAT_ID?.trim()) {
+    const chatId = env.TELEGRAM_CHAT_ID?.trim();
+    if (!chatId) {
       console.error("TELEGRAM_CHAT_ID não configurado para envio diário.");
       return;
     }
 
     const { tema, foco } = obterConfiguracaoDoDia(data);
-    await enviarTreino(env, env.TELEGRAM_CHAT_ID, tema, foco);
+    await enviarTreino(env, chatId, tema, foco);
   } catch (err) {
     const motivo = err instanceof Error ? err.name : "erro-desconhecido";
     console.error(`Erro no fluxo diário: ${motivo}`);
@@ -58,6 +60,7 @@ async function processarComando(
 ): Promise<void> {
   try {
     const comando = interpretarComando(texto);
+    console.log(`Processando comando: ${comando.tipo}`);
     const { tema, foco } = obterConfiguracaoDoDia(new Date());
 
     switch (comando.tipo) {
@@ -105,18 +108,26 @@ export default {
     try {
       update = (await request.json()) as TelegramUpdate;
     } catch {
+      console.warn("Webhook ignorado: corpo JSON inválido.");
       return new Response("OK", { status: 200 });
     }
 
     const message = update?.message;
     if (message?.chat?.id === undefined || message?.chat?.id === null) {
+      console.warn("Webhook ignorado: update sem message.chat.id.");
       return new Response("OK", { status: 200 });
     }
 
-    if (
-      !env.TELEGRAM_CHAT_ID ||
-      String(message.chat.id) !== String(env.TELEGRAM_CHAT_ID)
-    ) {
+    const chatIdEsperado = env.TELEGRAM_CHAT_ID?.trim();
+    if (!chatIdEsperado) {
+      console.error("Webhook ignorado: TELEGRAM_CHAT_ID não configurado.");
+      return new Response("OK", { status: 200 });
+    }
+
+    if (String(message.chat.id) !== chatIdEsperado) {
+      console.warn(
+        "Webhook ignorado: chat.id não corresponde ao TELEGRAM_CHAT_ID."
+      );
       return new Response("OK", { status: 200 });
     }
 
