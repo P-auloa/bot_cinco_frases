@@ -1,0 +1,7 @@
+name = "bot-manuscrita"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+[triggers]
+# 07:00 BRT (Santarém, PA / UTC-3) = 10:00 UTC
+crons = ["0 10 * * *"]
