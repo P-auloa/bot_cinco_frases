@@ -1,0 +1,118 @@
+# Software Design Document (SDD) — Bot de Manuscrita (Telegram + Cloudflare Workers)
+
+## 1. Visão Geral
+Bot serverless no Cloudflare Workers para envio diário e geração sob demanda de 5 frases curtas em português do Brasil voltadas para treino de manuscrita (caligrafia).
+
+- **Stack:** Cloudflare Workers (TypeScript), Cron Triggers, Telegram Bot API, Google Gemini REST API (`gemini-2.5-flash`) + Fallback Llama via Groq REST API (`llama-3.3-70b-versatile`).
+- **Persistência:** Stateless na v1 (sem banco de dados/KV). A rotação de temas é determinística baseada no dia do ano.
+- **Custo:** 100% Free Tier.
+
+## 2. Variáveis de Ambiente e Secrets
+Configuradas via `wrangler secret put` (nunca hardcoded no código):
+- `TELEGRAM_BOT_TOKEN`: Token do bot fornecido pelo @BotFather.
+- `TELEGRAM_CHAT_ID`: ID numérico único do chat autorizado (string). Usado tanto como destino do envio diário quanto como whitelist de segurança no webhook.
+- `GEMINI_API_KEY`: Chave da API do Google AI Studio (provedor principal).
+- `GROQ_API_KEY`: Chave da API da Groq (provedor de fallback com Llama).
+
+## 3. Agendamento (Cron Trigger)
+- **Fuso de referência:** Santarém, PA (UTC-3).
+- **Horário desejado:** 07:00 BRT = 10:00 UTC.
+- **Expressão Cron no `wrangler.toml`:** `0 10 * * *`
+
+## 4. Arquitetura e Estrutura de Arquivos
+```text
+bot-manuscrita/
+├── wrangler.toml        # Configuração do Worker e cron trigger
+├── package.json         # Dependências mínimas (wrangler, typescript, @cloudflare/workers-types)
+├── tsconfig.json
+└── src/
+    ├── index.ts         # Entrypoint com handlers `scheduled()` e `fetch()`
+    ├── temas.ts         # Arrays de temas e focos caligráficos + função de seleção por data
+    ├── ai.ts            # Orquestrador de IA (Gemini -> Fallback Llama/Groq -> Contingência estática)
+    └── telegram.ts      # Cliente REST do Telegram (`sendMessage`) e parser de comandos```
+
+5. Regras de Negócio e Fluxos
+5.1. Seleção de Tema e Foco (src/temas.ts)
+Manter uma lista de pelo menos 30 temas variados (ex.: cuidados da casa, aves silvestres da Amazônia, culinária/panificação, astronomia, arquitetura, história, etc.).
+
+Manter uma lista de 7 focos técnicos caligráficos (ex.: acentuação e cedilha; consoantes duplas e dígrafos rr/ss/lh/nh; letras maiúsculas e pontuação; ritmo e fluidez em frases sem vírgula; palavras com x/z/ç; ascendentes e descendentes b/d/f/g/h/j/l/p/q/t/y).
+
+Função obterConfiguracaoDoDia(data: Date): calcula o dayOfYear (1 a 366) e retorna:
+
+tema: TEMAS[dayOfYear % TEMAS.length]
+
+foco: FOCOS[data.getUTCDay()]
+
+5.2. Geração de Frases com Fallback (src/ai.ts)
+A função gerarFrases(env, tema, foco) deve retornar { frases: string[], provedor: "gemini" | "llama" | "fallback-estatico" } seguindo estritamente esta ordem:
+
+Tentativa 1 — Gemini (Principal):
+
+Endpoint: POST https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${env.GEMINI_API_KEY}
+
+Usar generationConfig: { responseMimeType: "application/json" }.
+
+Tentativa 2 — Llama via Groq (Fallback):
+
+Acionada automaticamente se o Gemini retornar erro HTTP, timeout, JSON inválido ou quantidade de frases diferente de 5 (ou se GEMINI_API_KEY não estiver configurada).
+
+Endpoint (padrão OpenAI): POST https://api.groq.com/openai/v1/chat/completions
+
+Headers: Authorization: Bearer ${env.GROQ_API_KEY} e Content-Type: application/json.
+
+Body: model: "llama-3.3-70b-versatile", response_format: { type: "json_object" }, temperature: 0.7.
+
+Tentativa 3 — Contingência Estática:
+
+Acionada apenas se Gemini e Llama falharem. Retorna 5 frases genéricas fixas para o usuário não ficar sem o treino do dia.
+
+Regras do Prompt (iguais para Gemini e Llama):
+
+Gerar exatamente 5 frases curtas em português do Brasil (entre 8 e 14 palavras cada).
+
+Respeitar o {tema} e o {foco} informados.
+
+Não usar palavras em inglês, emojis, markdown ou numeração extra nas frases.
+
+Retornar estritamente um objeto JSON válido no formato: { "frases": ["...", "...", "...", "...", "..."] }.
+
+5.3. Fluxo Diário (scheduled em src/index.ts)
+Chama obterConfiguracaoDoDia(new Date()).
+
+Chama gerarFrases(env, tema, foco).
+
+Formata a mensagem em HTML (parse_mode: "HTML"):
+
+Cabeçalho em negrito com Tema e Foco do dia.
+
+As 5 frases numeradas de 1 a 5, separadas por linha em branco (\n\n) para facilitar leitura rápida no celular durante o treino.
+
+Se o provedor não for "gemini", incluir uma nota discreta no rodapé (ex.: <i>Gerado via fallback: Llama</i> ou <i>Aviso: APIs indisponíveis, usando frases de contingência</i>).
+
+Envia via enviarMensagemTelegram(env, env.TELEGRAM_CHAT_ID, texto).
+
+5.4. Fluxo Interativo via Webhook (fetch em src/index.ts)
+Aceita apenas requisições POST. Outros métodos retornam 200 OK simples (Bot ativo).
+
+Faz parse do JSON do update do Telegram (update.message).
+
+Validação de segurança: Compara String(message.chat.id) === String(env.TELEGRAM_CHAT_ID). Se não bater, retorna 200 OK imediatamente sem processar nada nem chamar a IA.
+
+Uso obrigatório de ctx.waitUntil(...): Retorna new Response("OK", { status: 200 }) imediatamente para evitar timeout/reenvio do webhook pelo Telegram, enquanto executa a chamada à IA e envia a resposta em background.
+
+Comandos suportados:
+
+/hoje — envia as frases com o tema e foco do dia.
+
+/tema <texto> — gera 5 frases sobre o tema digitado pelo usuário (usando o foco do dia).
+
+/temas — lista alguns exemplos e mostra o tema sorteado hoje.
+
+Qualquer outro texto/comando — responde brevemente explicando os comandos disponíveis (/hoje e /tema <assunto>).
+
+6. Segurança e Boas Práticas
+Zero dependências pesadas em runtime (usar apenas fetch nativo).
+
+Tratar caracteres especiais no modo HTML do Telegram (<, >, &) com uma função de escape simples antes de montar a mensagem.
+
+Nunca logar tokens ou API keys no console.log/console.error.
