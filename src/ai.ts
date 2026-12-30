@@ -1,4 +1,4 @@
-export type ProvedorIA = "gemini" | "llama" | "fallback-estatico";
+export type ProvedorIA = "gemini" | "groq" | "fallback-estatico";
 
 export interface ResultadoFrases {
   frases: string[];
@@ -28,8 +28,16 @@ interface GroqResponse {
   }>;
 }
 
+interface ErrorResponse {
+  error?: {
+    message?: string;
+  };
+}
+
 const TIMEOUT_MS = 15_000;
 const QUANTIDADE_FRASES = 5;
+const GEMINI_MODEL = "gemini-3.5-flash-lite";
+const GROQ_MODEL = "openai/gpt-oss-120b";
 
 const FRASES_CONTINGENCIA: readonly string[] = [
   "A prática diária da escrita calma transforma o traço com leveza e firmeza.",
@@ -92,6 +100,19 @@ function validarFrasesJSON(textoBruto: string): string[] | null {
   }
 }
 
+async function extrairMensagemErro(response: Response): Promise<string> {
+  try {
+    const corpo = (await response.json()) as ErrorResponse;
+    const msg = corpo?.error?.message;
+    if (typeof msg === "string" && msg.trim().length > 0) {
+      return `: ${msg.trim().slice(0, 200)}`;
+    }
+  } catch {
+    // Ignora corpo não-JSON
+  }
+  return "";
+}
+
 async function fetchComTimeout(
   url: string,
   init: RequestInit,
@@ -115,21 +136,24 @@ async function tentarGemini(
   prompt: string
 ): Promise<string[] | null> {
   try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
     const response = await fetchComTimeout(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
+      },
       body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
         generationConfig: {
           responseMimeType: "application/json",
-          temperature: 0.7,
         },
       }),
     });
 
     if (!response.ok) {
-      console.error(`Gemini retornou status HTTP ${response.status}`);
+      const detalhe = await extrairMensagemErro(response);
+      console.error(`Gemini retornou status HTTP ${response.status}${detalhe}`);
       return null;
     }
 
@@ -146,7 +170,9 @@ async function tentarGemini(
 
     const frases = validarFrasesJSON(texto);
     if (!frases) {
-      console.error("Gemini retornou JSON inválido ou quantidade de frases diferente de 5.");
+      console.error(
+        "Gemini retornou JSON inválido ou quantidade de frases diferente de 5."
+      );
     }
     return frases;
   } catch (err) {
@@ -156,7 +182,7 @@ async function tentarGemini(
   }
 }
 
-async function tentarLlamaGroq(
+async function tentarGroq(
   apiKey: string,
   prompt: string
 ): Promise<string[] | null> {
@@ -170,23 +196,23 @@ async function tentarLlamaGroq(
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: "llama-3.3-70b-versatile",
+          model: GROQ_MODEL,
           messages: [
             {
-              role: "system",
-              content:
-                "Você é um assistente de caligrafia em português do Brasil. Responda apenas com JSON válido.",
+              role: "user",
+              content: prompt,
             },
-            { role: "user", content: prompt },
           ],
           response_format: { type: "json_object" },
+          reasoning_effort: "low",
           temperature: 0.7,
         }),
       }
     );
 
     if (!response.ok) {
-      console.error(`Groq retornou status HTTP ${response.status}`);
+      const detalhe = await extrairMensagemErro(response);
+      console.error(`Groq retornou status HTTP ${response.status}${detalhe}`);
       return null;
     }
 
@@ -200,7 +226,9 @@ async function tentarLlamaGroq(
 
     const frases = validarFrasesJSON(texto);
     if (!frases) {
-      console.error("Groq retornou JSON inválido ou quantidade de frases diferente de 5.");
+      console.error(
+        "Groq retornou JSON inválido ou quantidade de frases diferente de 5."
+      );
     }
     return frases;
   } catch (err) {
@@ -229,9 +257,9 @@ export async function gerarFrases(
 
   const groqKey = env.GROQ_API_KEY?.trim();
   if (groqKey) {
-    const frasesLlama = await tentarLlamaGroq(groqKey, prompt);
-    if (frasesLlama) {
-      return { frases: frasesLlama, provedor: "llama" };
+    const frasesGroq = await tentarGroq(groqKey, prompt);
+    if (frasesGroq) {
+      return { frases: frasesGroq, provedor: "groq" };
     }
   } else {
     console.error("GROQ_API_KEY não configurada; acionando contingência estática.");

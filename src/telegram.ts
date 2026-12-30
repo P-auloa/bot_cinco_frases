@@ -41,8 +41,8 @@ export function escaparHTML(texto: string): string {
 }
 
 function formatarRodapeProvedor(provedor: ProvedorIA): string {
-  if (provedor === "llama") {
-    return "\n\n<i>Gerado via fallback: Llama</i>";
+  if (provedor === "groq") {
+    return "\n\n<i>Gerado via fallback: Groq (GPT-OSS 120B)</i>";
   }
   if (provedor === "fallback-estatico") {
     return "\n\n<i>Aviso: APIs indisponíveis, usando frases de contingência</i>";
