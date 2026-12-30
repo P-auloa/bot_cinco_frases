@@ -1,3 +1,5 @@
+import { obterFrasesContingencia } from "./temas";
+
 export type ProvedorIA = "gemini" | "groq" | "fallback-estatico";
 
 export interface ResultadoFrases {
@@ -38,14 +40,6 @@ const TIMEOUT_MS = 15_000;
 const QUANTIDADE_FRASES = 5;
 const GEMINI_MODEL = "gemini-3.5-flash-lite";
 const GROQ_MODEL = "openai/gpt-oss-120b";
-
-const FRASES_CONTINGENCIA: readonly string[] = [
-  "A prática diária da escrita calma transforma o traço com leveza e firmeza.",
-  "Respirar fundo antes de escrever ajuda a manter o ritmo constante na folha.",
-  "Pequenos cuidados com a postura evitam cansaço e deixam a letra mais clara.",
-  "Cada curva desenhada sem pressa fortalece a memória motora e a paciência.",
-  "Manter o espaço regular entre as palavras torna qualquer caderno agradável de ler.",
-];
 
 function montarPrompt(tema: string, foco: string): string {
   return [
@@ -266,7 +260,7 @@ export async function gerarFrases(
   }
 
   return {
-    frases: [...FRASES_CONTINGENCIA],
+    frases: obterFrasesContingencia(),
     provedor: "fallback-estatico",
   };
 }

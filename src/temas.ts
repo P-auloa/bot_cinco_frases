@@ -62,22 +62,79 @@ export const FOCOS: readonly string[] = [
   "Espaçamento uniforme, encontros vocálicos e proporção das minúsculas",
 ];
 
+export const BLOCOS_CONTINGENCIA: readonly (readonly string[])[] = [
+  // Bloco 1: Foco em caligrafia e ritmo
+  [
+    "A prática diária transforma traços inseguros em uma escrita firme.",
+    "Respirar com calma ajuda a manter o ritmo constante no papel.",
+    "Cada letra desenhada com atenção melhora a clareza da página.",
+    "A constância vence a pressa em qualquer treino de habilidade.",
+    "Escrever à mão organiza os pensamentos e reduz a distração.",
+  ],
+
+  // Bloco 2: Natureza e cotidiano
+  [
+    "A brisa fresca da manhã renova o ar dentro da casa.",
+    "Águas calmas refletem o céu azul com grande serenidade.",
+    "O silêncio da madrugada favorece a leitura e a concentração.",
+    "Pequenas árvores crescem fortes quando têm raízes bem cuidadas.",
+    "A luz natural do sol valoriza qualquer ambiente simples.",
+  ],
+
+  // Bloco 3: Disciplina e organização
+  [
+    "Planejar o dia com clareza evita atrasos e retrabalho.",
+    "A organização do espaço reflete diretamente no foco da mente.",
+    "Revisar anotações antigas ajuda a fixar novos conhecimentos.",
+    "Resolver uma tarefa por vez aumenta a qualidade da entrega.",
+    "Bons hábitos exigem esforço no começo e trazem leveza depois.",
+  ],
+
+  // Bloco 4: Acentuação, cedilha e dígrafos (rr, ss, lh, nh)
+  [
+    "O passarinho construiu o ninho no galho mais alto da árvore.",
+    "A atenção aos detalhes faz diferença na execução correta.",
+    "Manhãs chuvosas pedem café quente e uma boa conversa.",
+    "O caminho mais seguro nem sempre é o atalho mais curto.",
+    "Paciência e persistência abrem portas para soluções eficientes.",
+  ],
+
+  // Bloco 5: Ascendentes, descendentes e equilíbrio
+  [
+    "A biblioteca guarda histórias antigas que atravessam gerações.",
+    "O equilíbrio entre trabalho e descanso mantém a produtividade.",
+    "Projetos complexos ficam viáveis quando divididos em etapas.",
+    "A curiosidade constante impulsiona o aprendizado de coisas novas.",
+    "Observar com cuidado revela padrões que passam despercebidos.",
+  ],
+];
+
 export interface ConfiguracaoDoDia {
   tema: string;
   foco: string;
 }
 
-export function obterConfiguracaoDoDia(data: Date): ConfiguracaoDoDia {
+function calcularDiaDoAno(data: Date): number {
   const inicioDoAno = Date.UTC(data.getUTCFullYear(), 0, 0);
   const diaAtual = Date.UTC(
     data.getUTCFullYear(),
     data.getUTCMonth(),
     data.getUTCDate()
   );
-  const dayOfYear = Math.floor((diaAtual - inicioDoAno) / 86_400_000);
+  return Math.floor((diaAtual - inicioDoAno) / 86_400_000);
+}
+
+export function obterConfiguracaoDoDia(data: Date): ConfiguracaoDoDia {
+  const dayOfYear = calcularDiaDoAno(data);
 
   return {
     tema: TEMAS[dayOfYear % TEMAS.length],
     foco: FOCOS[data.getUTCDay()],
   };
+}
+
+export function obterFrasesContingencia(data: Date = new Date()): string[] {
+  const dayOfYear = calcularDiaDoAno(data);
+  const bloco = BLOCOS_CONTINGENCIA[dayOfYear % BLOCOS_CONTINGENCIA.length];
+  return [...bloco];
 }
